@@ -298,10 +298,38 @@
     let isFacePresent = false;
     let didCaptureInThisPresence = false;
     let isAdminLoggedIn = false;
+    let isFirebaseEnabled = false;
+    const localStateKey = 'nw-face-check-in:state:v1';
+
+    function createLocalId() {
+      if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+      return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
 
     function setAutoRecogStatus(text) {
       const el = document.getElementById('auto-recog-status');
       if (el) el.textContent = text;
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(localStateKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.residents)) globalResidents = parsed.residents;
+        if (Array.isArray(parsed?.logs)) globalLogs = parsed.logs;
+      } catch {}
+
+      if (!Array.isArray(globalResidents)) globalResidents = [];
+      if (!Array.isArray(globalLogs)) globalLogs = [];
+      globalResidents = globalResidents.map((r) => ({ id: r?.id || createLocalId(), ...r }));
+      globalLogs = globalLogs.map((l) => ({ id: l?.id || createLocalId(), ...l }));
+    }
+
+    function persistLocalState() {
+      try {
+        localStorage.setItem(localStateKey, JSON.stringify({ residents: globalResidents, logs: globalLogs }));
+      } catch {}
     }
 
     // --- 攝影機控制 ---
@@ -320,10 +348,55 @@
 
       const setUiFail = (err) => {
         console.error("無法存取攝影機:", err);
-        loading.innerHTML = '<i data-lucide="alert-circle" class="w-10 h-10 text-red-400 mb-4"></i><p class="text-slate-300">無法存取攝影機權限</p>';
+        loading.classList.remove('hidden-view');
+
+        const errName = err?.name || 'UnknownError';
+        let title = '無法存取攝影機權限';
+        let hint = '請檢查瀏覽器的攝影機權限設定。';
+
+        if (errName === 'NotAllowedError') {
+          hint = 'Chrome 右上角網址列「鎖頭」→「網站設定」→「攝影機」改成「允許」，再重新整理。';
+        } else if (errName === 'NotFoundError') {
+          title = '找不到攝影機裝置';
+          hint = '請確認電腦有攝影機，或已插入 USB 攝影機。';
+        } else if (errName === 'NotReadableError') {
+          title = '攝影機被占用';
+          hint = '請關閉 Teams/Zoom/其他正在使用攝影機的程式後再重試。';
+        } else if (errName === 'SecurityError') {
+          title = '需要安全來源';
+          hint = '請用 http://localhost:8088/（或 https）開啟，file:// 會被擋。';
+        } else if (errName === 'OverconstrainedError') {
+          title = '攝影機設定不支援';
+          hint = '請到 Chrome「網站設定」選擇另一個攝影機，或改用外接攝影機。';
+        }
+
+        const secureHint = (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1')
+          ? '<div class="text-slate-400 text-xs mt-2">提示：getUserMedia 需要 HTTPS 或 localhost。</div>'
+          : '';
+
+        loading.innerHTML = `
+          <div style="text-align:center; padding: 0 12px;">
+            <i data-lucide="alert-circle" class="w-10 h-10 text-red-400 mb-4"></i>
+            <div class="text-slate-100 text-sm font-bold">${title}</div>
+            <div class="text-slate-300 text-xs mt-2">${hint}</div>
+            ${secureHint}
+            <button data-action="retry-camera" class="mt-4" style="border:0; cursor:pointer; padding:10px 14px; border-radius:12px; background:#2563eb; color:#fff; font-weight:600; font-size:13px;">
+              重新嘗試
+            </button>
+            <div class="text-slate-500 text-[11px] mt-3 font-mono">${errName}</div>
+          </div>
+        `;
         statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
         statusText.textContent = '攝影機連線失敗';
         lucide.createIcons();
+
+        const btn = loading.querySelector('[data-action="retry-camera"]');
+        if (btn) {
+          btn.onclick = async () => {
+            stopCamera();
+            await startCamera();
+          };
+        }
       };
 
       try {
@@ -611,6 +684,10 @@
           try {
             await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'logs'), logData);
           } catch (e) { console.error("紀錄儲存失敗:", e); }
+        } else {
+          globalLogs = [{ id: createLocalId(), ...logData }, ...globalLogs];
+          persistLocalState();
+          renderDashboardData();
         }
 
         // 5. 重置 UI
@@ -726,7 +803,7 @@
       const unit = document.getElementById('input-res-unit').value.trim();
       if(!name || !unit) return;
 
-      if(currentUser && db) {
+      if (currentUser && db) {
         try {
           await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'residents'), {
             name: name,
@@ -736,6 +813,14 @@
           });
           closeAddModal();
         } catch(e) { console.error("Error saving resident:", e); }
+      } else {
+        globalResidents = [
+          { id: createLocalId(), name, unit, registered: true, createdAt: Date.now() },
+          ...globalResidents
+        ];
+        persistLocalState();
+        closeAddModal();
+        renderDashboardData();
       }
     };
 
@@ -810,7 +895,6 @@
         auth = getAuth(app);
         db = getFirestore(app);
 
-        // 嚴格遵守系統權限：優先處理 __initial_auth_token 授權，再處理資料庫監聽
         const initAuth = async () => {
           if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
             await signInWithCustomToken(auth, __initial_auth_token);
@@ -824,9 +908,9 @@
         onAuthStateChanged(auth, (user) => {
           currentUser = user;
           
-          if (!user) return; // 權限守衛：無授權時不執行任何資料庫操作
+          if (!user) return;
+          isFirebaseEnabled = true;
           
-          // 監聽資料庫
           onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'residents'), (snapshot) => {
             globalResidents = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             renderDashboardData();
@@ -840,13 +924,18 @@
           
         });
       } catch (e) {
-        console.error("Firebase init/auth error:", e);
+        isFirebaseEnabled = false;
+        auth = null;
+        db = null;
+        currentUser = null;
       }
     }
 
     // 初始化
     document.addEventListener("DOMContentLoaded", () => {
       lucide.createIcons();
+      loadLocalState();
+      renderDashboardData();
       initFirebase();
       startCamera(); // 預設啟動門禁機視角攝影機
       setAutoRecogStatus(('FaceDetector' in window) ? '等待人臉...' : '自動辨識未支援（建議使用 Chrome）');
