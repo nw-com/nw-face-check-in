@@ -58,6 +58,7 @@
       <!-- Video Element -->
       <video id="webcam" autoplay playsinline class="absolute inset-0 w-full h-full object-cover"></video>
       <canvas id="face-overlay" class="absolute inset-0 w-full h-full"></canvas>
+      <div id="face-box" class="hidden-view"></div>
       
       <!-- 畫面加載中提示 -->
       <div id="cam-loading" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-800 z-10">
@@ -297,6 +298,8 @@
     let lastFaceBox = null;
     let isFacePresent = false;
     let didCaptureInThisPresence = false;
+    let faceDetectInFlight = false;
+    let lastFaceSeenAt = 0;
     let isAdminLoggedIn = false;
     let isFirebaseEnabled = false;
     const localStateKey = 'nw-face-check-in:state:v1';
@@ -457,19 +460,47 @@
       const video = document.getElementById('webcam');
       const overlay = document.getElementById('face-overlay');
       const ctx = overlay.getContext('2d');
+      const container = document.getElementById('camera-container');
+      const faceBoxEl = document.getElementById('face-box');
 
       const clear = () => {
         ctx.clearRect(0, 0, overlay.width, overlay.height);
+        faceBoxEl.classList.add('hidden-view');
       };
 
-      const drawBox = (box) => {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.95)';
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.15)';
-        ctx.beginPath();
-        ctx.rect(box.x, box.y, box.width, box.height);
-        ctx.fill();
-        ctx.stroke();
+      const updateFaceBox = (rawBox) => {
+        if (!container || !faceBoxEl) return;
+        const videoW = video.videoWidth;
+        const videoH = video.videoHeight;
+        const containerW = container.clientWidth;
+        const containerH = container.clientHeight;
+        if (videoW <= 0 || videoH <= 0 || containerW <= 0 || containerH <= 0) return;
+
+        const scale = Math.max(containerW / videoW, containerH / videoH);
+        const displayW = videoW * scale;
+        const displayH = videoH * scale;
+        const offsetX = (containerW - displayW) / 2;
+        const offsetY = (containerH - displayH) / 2;
+
+        let x = rawBox.x;
+        let y = rawBox.y;
+        let w = rawBox.width;
+        let h = rawBox.height;
+
+        if (video.classList.contains('mirror')) {
+          x = videoW - (x + w);
+        }
+
+        const left = offsetX + x * scale;
+        const top = offsetY + y * scale;
+        const width = w * scale;
+        const height = h * scale;
+
+        faceBoxEl.style.left = `${left}px`;
+        faceBoxEl.style.top = `${top}px`;
+        faceBoxEl.style.width = `${width}px`;
+        faceBoxEl.style.height = `${height}px`;
+        faceBoxEl.classList.remove('hidden-view');
       };
 
       if (!faceDetector) {
@@ -484,6 +515,7 @@
       const tick = async () => {
         if (!cameraStream) return;
         if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
+        if (faceDetectInFlight) return;
 
         if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
           overlay.width = video.videoWidth;
@@ -491,30 +523,35 @@
         }
 
         try {
+          faceDetectInFlight = true;
           const faces = await faceDetector.detect(video);
           clear();
 
           if (faces.length > 0) {
+            const now = Date.now();
             const face = faces[0];
             const box = face.boundingBox;
-            drawBox(box);
+            updateFaceBox(box);
+            lastFaceSeenAt = now;
             if (!isFacePresent) {
               isFacePresent = true;
               didCaptureInThisPresence = false;
               faceDetectedStreak = 1;
-              setAutoRecogStatus('偵測到人臉，準備辨識');
+              setAutoRecogStatus('偵測到人臉（1/3）');
             } else {
               faceDetectedStreak += 1;
+              if (!didCaptureInThisPresence) setAutoRecogStatus(`偵測到人臉（${Math.min(faceDetectedStreak, 3)}/3）`);
             }
             lastFaceBox = box;
           } else {
-            if (isFacePresent) {
+            const now = Date.now();
+            if (isFacePresent && now - lastFaceSeenAt > 900) {
               isFacePresent = false;
               didCaptureInThisPresence = false;
+              faceDetectedStreak = 0;
+              lastFaceBox = null;
               setAutoRecogStatus('等待人臉...');
             }
-            faceDetectedStreak = 0;
-            lastFaceBox = null;
           }
 
           const now = Date.now();
@@ -534,8 +571,10 @@
             setAutoRecogStatus('自動辨識中...');
             window.captureAndRecognize({ source: 'auto', faceBox: lastFaceBox });
           }
-        } catch {
+        } catch (e) {
           clear();
+        } finally {
+          faceDetectInFlight = false;
         }
       };
 
@@ -553,6 +592,8 @@
       isFacePresent = false;
       didCaptureInThisPresence = false;
       lastFaceBox = null;
+      faceDetectInFlight = false;
+      lastFaceSeenAt = 0;
       const overlay = document.getElementById('face-overlay');
       if (overlay) {
         const ctx = overlay.getContext('2d');

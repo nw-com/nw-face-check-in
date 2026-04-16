@@ -90,6 +90,7 @@ button {
 
 #webcam,
 #face-overlay,
+#face-box,
 #cam-loading,
 #scan-active,
 #scan-success,
@@ -102,6 +103,16 @@ button {
 
 #webcam {
   object-fit: cover;
+}
+
+#face-box {
+  inset: auto;
+  width: 0;
+  height: 0;
+  border: 2px solid rgba(59, 130, 246, 0.95);
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px rgba(59, 130, 246, 0.08);
+  pointer-events: none;
 }
 
 #cam-loading {
