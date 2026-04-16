@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>大樓住戶人臉辨識系統 - 真實版</title>
   
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./styles.css">
   
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -24,24 +23,26 @@
     .hidden-view { display: none !important; }
     
     /* 鏡像翻轉攝影機畫面，讓使用者看起來像照鏡子 */
-    #webcam { transform: scaleX(-1); }
+    .mirror { transform: scaleX(-1); }
+
+    #face-overlay { pointer-events: none; }
   </style>
 </head>
 <body class="bg-slate-100 font-sans min-h-screen text-slate-800">
 
   <!-- 頂部視圖切換器 -->
-  <div class="fixed top-4 right-4 z-50 bg-white shadow-lg rounded-full p-1 flex gap-1 border border-slate-200">
-    <button id="btn-view-scanner" onclick="switchView('scanner')" class="px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 bg-slate-900 text-white">
+  <div id="view-switcher" class="fixed top-4 right-4 z-50 bg-white shadow-lg rounded-full p-1 flex gap-1 border border-slate-200">
+    <button id="btn-view-scanner" onclick="switchView('scanner')" class="switcher-btn is-active px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 bg-slate-900 text-white">
       <i data-lucide="scan-face" class="w-4 h-4"></i> 設備端 (大門鏡頭)
     </button>
-    <button id="btn-view-dashboard" onclick="switchView('dashboard')" class="px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 text-slate-600 hover:bg-slate-100">
+    <button id="btn-view-dashboard" onclick="switchView('dashboard')" class="switcher-btn px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 text-slate-600 hover:bg-slate-100">
       <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 管理端 (需登入)
     </button>
   </div>
 
   <!-- ==================== 1. 設備端 (Scanner View - 真實攝影機) ==================== -->
   <div id="view-scanner" class="flex flex-col items-center justify-center min-h-screen bg-slate-900 text-white p-6 relative overflow-hidden">
-    <div class="absolute top-0 left-0 w-full p-4 flex justify-between items-center text-slate-400 text-sm border-b border-slate-800 z-10">
+    <div id="scanner-topbar" class="absolute top-0 left-0 w-full p-4 flex justify-between items-center text-slate-400 text-sm border-b border-slate-800 z-10">
       <div class="flex items-center gap-2">
         <i data-lucide="camera" class="w-4 h-4"></i> <span>大門主攝影機 (即時畫面)</span>
       </div>
@@ -52,10 +53,11 @@
     </div>
 
     <!-- 真實攝影機區域 -->
-    <div class="relative w-80 h-[28rem] border-2 border-slate-700 rounded-2xl overflow-hidden bg-black shadow-2xl flex items-center justify-center">
+    <div id="camera-container" class="relative w-80 h-[28rem] border-2 border-slate-700 rounded-2xl overflow-hidden bg-black shadow-2xl flex items-center justify-center">
       
       <!-- Video Element -->
       <video id="webcam" autoplay playsinline class="absolute inset-0 w-full h-full object-cover"></video>
+      <canvas id="face-overlay" class="absolute inset-0 w-full h-full"></canvas>
       
       <!-- 畫面加載中提示 -->
       <div id="cam-loading" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-800 z-10">
@@ -85,12 +87,14 @@
       </div>
     </div>
 
-    <!-- 擷取控制台 -->
-    <div class="mt-8 z-10">
-      <button id="btn-capture" onclick="captureAndRecognize()" class="bg-blue-600 hover:bg-blue-500 text-white px-8 py-4 rounded-full font-bold text-lg shadow-lg shadow-blue-600/30 transition-transform active:scale-95 flex items-center gap-3">
-        <i data-lucide="focus" class="w-6 h-6"></i> 擷取畫面並辨識
-      </button>
-      <p class="text-slate-500 text-xs text-center mt-4">註: 此按鈕模擬住戶靠近時自動觸發的紅外線感測</p>
+    <div id="capture-panel" class="absolute bottom-0 left-0 w-full p-4 z-10">
+      <div class="bg-slate-950/70 border border-slate-700 rounded-2xl p-4 backdrop-blur-sm shadow-2xl">
+        <div class="flex items-center justify-between gap-4">
+          <div class="text-sm font-semibold text-slate-100">最新擷取</div>
+          <div id="auto-recog-status" class="text-xs text-slate-300"></div>
+        </div>
+        <div id="capture-feed" class="mt-3"></div>
+      </div>
     </div>
   </div>
 
@@ -285,33 +289,89 @@
     let globalLogs = [];
     let isScanning = false;
     let cameraStream = null;
+    let cameraFacingMode = null;
+    let faceDetector = null;
+    let faceDetectTimerId = null;
+    let faceDetectedStreak = 0;
+    let lastAutoCaptureAt = 0;
+    let lastFaceBox = null;
+    let isFacePresent = false;
+    let didCaptureInThisPresence = false;
     let isAdminLoggedIn = false;
+
+    function setAutoRecogStatus(text) {
+      const el = document.getElementById('auto-recog-status');
+      if (el) el.textContent = text;
+    }
 
     // --- 攝影機控制 ---
     async function startCamera() {
       const video = document.getElementById('webcam');
+      const overlay = document.getElementById('face-overlay');
       const loading = document.getElementById('cam-loading');
       const statusDot = document.getElementById('camera-status-dot');
       const statusText = document.getElementById('camera-status-text');
 
-      try {
-        if (!cameraStream) {
-          cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-          video.srcObject = cameraStream;
-        }
+      const setUiOk = (label) => {
         loading.classList.add('hidden-view');
         statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
-        statusText.textContent = '攝影機運作中';
-      } catch (err) {
+        statusText.textContent = label;
+      };
+
+      const setUiFail = (err) => {
         console.error("無法存取攝影機:", err);
         loading.innerHTML = '<i data-lucide="alert-circle" class="w-10 h-10 text-red-400 mb-4"></i><p class="text-slate-300">無法存取攝影機權限</p>';
         statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
         statusText.textContent = '攝影機連線失敗';
         lucide.createIcons();
+      };
+
+      try {
+        if (!cameraStream) {
+          const candidates = ['environment', 'user'];
+          let lastError = null;
+
+          for (const facingMode of candidates) {
+            try {
+              const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: { ideal: facingMode } }
+              });
+              cameraStream = stream;
+              cameraFacingMode = facingMode;
+              break;
+            } catch (e) {
+              lastError = e;
+            }
+          }
+
+          if (!cameraStream) {
+            throw lastError || new Error('Camera init failed');
+          }
+
+          video.srcObject = cameraStream;
+          await video.play().catch(() => {});
+        }
+
+        video.classList.toggle('mirror', cameraFacingMode === 'user');
+        overlay.classList.toggle('mirror', cameraFacingMode === 'user');
+        setUiOk(cameraFacingMode === 'environment' ? '攝影機運作中（後鏡頭）' : '攝影機運作中（前鏡頭）');
+
+        if (!faceDetector && 'FaceDetector' in window) {
+          try {
+            faceDetector = new FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
+          } catch {
+            faceDetector = null;
+          }
+        }
+
+        startFaceLoop();
+      } catch (err) {
+        setUiFail(err);
       }
     }
 
     function stopCamera() {
+      stopFaceLoop();
       if (cameraStream) {
         cameraStream.getTracks().forEach(track => track.stop());
         cameraStream = null;
@@ -319,15 +379,160 @@
       }
     }
 
+    function startFaceLoop() {
+      stopFaceLoop();
+      const video = document.getElementById('webcam');
+      const overlay = document.getElementById('face-overlay');
+      const ctx = overlay.getContext('2d');
+
+      const clear = () => {
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+      };
+
+      const drawBox = (box) => {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.95)';
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.15)';
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.width, box.height);
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      if (!faceDetector) {
+        clear();
+        lastFaceBox = null;
+        isFacePresent = false;
+        didCaptureInThisPresence = false;
+        setAutoRecogStatus('自動辨識未支援（建議使用 Chrome）');
+        return;
+      }
+
+      const tick = async () => {
+        if (!cameraStream) return;
+        if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
+
+        if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
+          overlay.width = video.videoWidth;
+          overlay.height = video.videoHeight;
+        }
+
+        try {
+          const faces = await faceDetector.detect(video);
+          clear();
+
+          if (faces.length > 0) {
+            const face = faces[0];
+            const box = face.boundingBox;
+            drawBox(box);
+            if (!isFacePresent) {
+              isFacePresent = true;
+              didCaptureInThisPresence = false;
+              faceDetectedStreak = 1;
+              setAutoRecogStatus('偵測到人臉，準備辨識');
+            } else {
+              faceDetectedStreak += 1;
+            }
+            lastFaceBox = box;
+          } else {
+            if (isFacePresent) {
+              isFacePresent = false;
+              didCaptureInThisPresence = false;
+              setAutoRecogStatus('等待人臉...');
+            }
+            faceDetectedStreak = 0;
+            lastFaceBox = null;
+          }
+
+          const now = Date.now();
+          const shouldAutoCapture =
+            faceDetectedStreak >= 3 &&
+            !isScanning &&
+            cameraStream &&
+            isFacePresent &&
+            !didCaptureInThisPresence &&
+            !!lastFaceBox &&
+            now - lastAutoCaptureAt > 5000;
+
+          if (shouldAutoCapture) {
+            lastAutoCaptureAt = now;
+            faceDetectedStreak = 0;
+            didCaptureInThisPresence = true;
+            setAutoRecogStatus('自動辨識中...');
+            window.captureAndRecognize({ source: 'auto', faceBox: lastFaceBox });
+          }
+        } catch {
+          clear();
+        }
+      };
+
+      faceDetectTimerId = window.setInterval(() => {
+        tick();
+      }, 250);
+    }
+
+    function stopFaceLoop() {
+      if (faceDetectTimerId) {
+        window.clearInterval(faceDetectTimerId);
+        faceDetectTimerId = null;
+      }
+      faceDetectedStreak = 0;
+      isFacePresent = false;
+      didCaptureInThisPresence = false;
+      lastFaceBox = null;
+      const overlay = document.getElementById('face-overlay');
+      if (overlay) {
+        const ctx = overlay.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, overlay.width, overlay.height);
+      }
+    }
+
     // --- 真實擷取與模擬辨識邏輯 ---
-    window.captureAndRecognize = async () => {
+    function hashStringToUint32(str) {
+      let h = 5381;
+      for (let i = 0; i < str.length; i++) {
+        h = ((h << 5) + h) ^ str.charCodeAt(i);
+      }
+      return h >>> 0;
+    }
+
+    function upsertCaptureCard({ time, status, name, unit, faceImage }) {
+      const container = document.getElementById('capture-feed');
+      const card = document.createElement('div');
+      card.className = 'shrink-0 w-52 rounded-xl overflow-hidden border border-slate-700 bg-slate-900/60';
+
+      const statusLabel = status === 'success' ? '住戶' : '陌生人';
+      const statusClass = status === 'success' ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30' : 'bg-red-500/15 text-red-200 border-red-500/30';
+
+      card.innerHTML = `
+        <div class="w-full h-28 bg-black">
+          <img src="${faceImage}" class="w-full h-full object-cover" alt="capture"/>
+        </div>
+        <div class="p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-slate-200 text-sm font-semibold truncate">${name}</div>
+            <div class="text-[11px] px-2 py-0.5 rounded-full border ${statusClass}">${statusLabel}</div>
+          </div>
+          <div class="text-slate-400 text-xs mt-1 truncate">${unit}</div>
+          <div class="text-slate-500 text-[11px] mt-2 font-mono">${time}</div>
+        </div>
+      `;
+
+      container.replaceChildren(card);
+    }
+
+    window.captureAndRecognize = async (options = {}) => {
       if (isScanning || !cameraStream) return;
       isScanning = true;
 
       const video = document.getElementById('webcam');
-      const btn = document.getElementById('btn-capture');
-      btn.disabled = true;
-      btn.classList.add('opacity-50');
+      const source = options.source || 'auto';
+      const faceBox = options.faceBox || null;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) {
+        isScanning = false;
+        return;
+      }
+      setAutoRecogStatus('自動辨識中...');
 
       // 1. 顯示掃描動畫
       document.getElementById('scan-active').classList.remove('hidden-view');
@@ -337,10 +542,40 @@
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
       const ctx = canvas.getContext('2d');
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
+      if (video.classList.contains('mirror')) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const base64Image = canvas.toDataURL('image/jpeg', 0.8);
+      const base64Image = canvas.toDataURL('image/jpeg', 0.85);
+
+      const cropWithPadding = (box) => {
+        const padX = Math.round(box.width * 0.25);
+        const padY = Math.round(box.height * 0.35);
+        const x1 = Math.max(0, Math.round(box.x) - padX);
+        const y1 = Math.max(0, Math.round(box.y) - padY);
+        const x2 = Math.min(canvas.width, Math.round(box.x + box.width) + padX);
+        const y2 = Math.min(canvas.height, Math.round(box.y + box.height) + padY);
+        return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
+      };
+
+      let faceCropDataUrl = base64Image;
+      let faceAreaRatio = 0;
+      if (faceBox) {
+        const rawBox = video.classList.contains('mirror')
+          ? { x: canvas.width - (faceBox.x + faceBox.width), y: faceBox.y, width: faceBox.width, height: faceBox.height }
+          : faceBox;
+
+        const safe = cropWithPadding({ x: rawBox.x, y: rawBox.y, width: rawBox.width, height: rawBox.height });
+        faceAreaRatio = (rawBox.width * rawBox.height) / (canvas.width * canvas.height);
+
+        const faceCanvas = document.createElement('canvas');
+        faceCanvas.width = safe.w;
+        faceCanvas.height = safe.h;
+        const faceCtx = faceCanvas.getContext('2d');
+        faceCtx.drawImage(canvas, safe.x, safe.y, safe.w, safe.h, 0, 0, safe.w, safe.h);
+        faceCropDataUrl = faceCanvas.toDataURL('image/jpeg', 0.9);
+      }
       
       // 3. 模擬 API 處理延遲 (1.5秒) 與隨機辨識結果
       setTimeout(async () => {
@@ -351,19 +586,24 @@
         const timestamp = now.getTime();
         let logData;
 
-        // 簡單的隨機邏輯：如果有註冊住戶，80% 機率成功辨識為住戶，20% 機率辨識失敗(陌生人)
-        const isSuccess = globalResidents.length > 0 && Math.random() > 0.2;
+        const hasResidents = globalResidents.length > 0;
+        const faceOk = faceBox ? faceAreaRatio >= 0.05 : false;
+        const isSuccess = hasResidents && faceOk;
 
         if (isSuccess) {
-          const resident = globalResidents[Math.floor(Math.random() * globalResidents.length)];
+          const idx = globalResidents.length > 0 ? (hashStringToUint32(faceCropDataUrl) % globalResidents.length) : 0;
+          const resident = globalResidents[idx];
           document.getElementById('scan-success').classList.remove('hidden-view');
           document.getElementById('success-name').textContent = resident.name;
           document.getElementById('success-unit').textContent = resident.unit;
           
           logData = { time: timeStr, timestamp, name: resident.name, unit: resident.unit, status: 'success', method: 'Face ID' };
+          upsertCaptureCard({ time: timeStr, status: 'success', name: resident.name, unit: resident.unit, faceImage: faceCropDataUrl });
         } else {
           document.getElementById('scan-failed').classList.remove('hidden-view');
           logData = { time: timeStr, timestamp, name: '未授權人士', unit: '-', status: 'failed', method: 'Face ID' };
+          const label = faceOk ? '陌生人' : '未知（距離過遠）';
+          upsertCaptureCard({ time: timeStr, status: 'failed', name: label, unit: `來源: ${source}`, faceImage: faceCropDataUrl });
         }
 
         // 4. 寫入 Firebase
@@ -377,9 +617,8 @@
         setTimeout(() => {
           document.getElementById('scan-success').classList.add('hidden-view');
           document.getElementById('scan-failed').classList.add('hidden-view');
-          btn.disabled = false;
-          btn.classList.remove('opacity-50');
           isScanning = false;
+          setAutoRecogStatus(isFacePresent ? '已偵測人臉' : '等待人臉...');
         }, 3000);
 
       }, 1500);
@@ -409,12 +648,12 @@
       const btnDash = document.getElementById('btn-view-dashboard');
       
       if (viewName === 'scanner') {
-        btnScanner.className = 'px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 bg-slate-900 text-white';
-        btnDash.className = 'px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 text-slate-600 hover:bg-slate-100';
+        btnScanner.classList.add('is-active');
+        btnDash.classList.remove('is-active');
         startCamera();
       } else {
-        btnDash.className = 'px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 bg-slate-900 text-white';
-        btnScanner.className = 'px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 text-slate-600 hover:bg-slate-100';
+        btnDash.classList.add('is-active');
+        btnScanner.classList.remove('is-active');
         stopCamera();
       }
     };
@@ -425,9 +664,9 @@
         document.getElementById(`tab-${t}`).classList.toggle('hidden-view', t !== tabName);
         const btn = document.getElementById(`tab-btn-${t}`);
         if(t === tabName) {
-          btn.className = 'w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors bg-blue-600 text-white';
+          btn.classList.add('is-active');
         } else {
-          btn.className = 'w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors hover:bg-slate-800 text-slate-300';
+          btn.classList.remove('is-active');
         }
       });
     };
@@ -610,6 +849,7 @@
       lucide.createIcons();
       initFirebase();
       startCamera(); // 預設啟動門禁機視角攝影機
+      setAutoRecogStatus(('FaceDetector' in window) ? '等待人臉...' : '自動辨識未支援（建議使用 Chrome）');
     });
 
   </script>
