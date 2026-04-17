@@ -254,10 +254,12 @@
           <table class="w-full text-left">
             <thead class="bg-slate-50 text-slate-500 text-sm">
               <tr>
+                <th class="px-6 py-4 font-medium">圖片</th>
                 <th class="px-6 py-4 font-medium">住戶編號 (ID)</th>
                 <th class="px-6 py-4 font-medium">姓名</th>
                 <th class="px-6 py-4 font-medium">所屬戶別</th>
                 <th class="px-6 py-4 font-medium">人臉註冊狀態</th>
+                <th class="px-6 py-4 font-medium">操作</th>
               </tr>
             </thead>
             <tbody id="residents-tbody" class="divide-y divide-slate-100"></tbody>
@@ -302,6 +304,18 @@
     <div class="bg-white rounded-xl p-6 w-96 shadow-2xl border border-slate-100">
       <h2 class="text-xl font-bold mb-5 text-slate-800">新增住戶建檔</h2>
       <div class="space-y-4">
+        <div class="enroll-box">
+          <div class="enroll-preview">
+            <img id="enroll-face-img" class="hidden-view" alt="face"/>
+            <video id="enroll-video" class="hidden-view" autoplay playsinline></video>
+          </div>
+          <div class="enroll-actions">
+            <button type="button" class="enroll-btn" onclick="startEnrollCamera()">開啟相機</button>
+            <button type="button" class="enroll-btn primary" onclick="captureEnrollFace()">拍照建檔</button>
+            <button type="button" class="enroll-btn" onclick="clearEnrollFace()">清除</button>
+          </div>
+          <div id="enroll-hint" class="enroll-hint">可用相機拍照擷取人臉，或從通行紀錄按「加入」帶入人臉照片</div>
+        </div>
         <div>
           <label class="block text-sm font-medium text-slate-600 mb-1.5">住戶姓名</label>
           <input type="text" id="input-res-name" class="w-full border border-slate-300 p-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="例如：張三">
@@ -327,7 +341,7 @@
     import { 
       getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken
     } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
-    import { getFirestore, collection, onSnapshot, addDoc, deleteDoc, doc } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+    import { getFirestore, collection, onSnapshot, addDoc, deleteDoc, doc, updateDoc } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
     // --- 全域狀態 ---
     let db, auth, currentUser, appId;
@@ -352,6 +366,9 @@
     let selectedLogIds = new Set();
     let pendingResidentExtra = null;
     let pendingAfterSaveTab = null;
+    let enrollStream = null;
+    let enrollFaceImage = null;
+    let enrollFaceHash = null;
 
     function openViewSwitcher() {
       const shell = document.getElementById('view-switcher-shell');
@@ -414,6 +431,270 @@
       if (title) fitTextToOneLine(title, { minPx: 10, maxPx: 14 });
       if (status) fitTextToOneLine(status, { minPx: 10, maxPx: 14 });
     }
+
+    async function computeAHashFromDataUrl(dataUrl) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = dataUrl;
+      await img.decode();
+
+      const size = 8;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, size, size);
+
+      const { data } = ctx.getImageData(0, 0, size, size);
+      const lum = new Array(size * size);
+      let sum = 0;
+      for (let i = 0; i < size * size; i++) {
+        const r = data[i * 4];
+        const g = data[i * 4 + 1];
+        const b = data[i * 4 + 2];
+        const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        lum[i] = y;
+        sum += y;
+      }
+      const avg = sum / lum.length;
+
+      let bits = '';
+      for (let i = 0; i < lum.length; i++) {
+        bits += lum[i] >= avg ? '1' : '0';
+      }
+
+      const hex = bits.match(/.{1,4}/g).map((chunk) => parseInt(chunk, 2).toString(16)).join('');
+      return hex.padStart(16, '0');
+    }
+
+    function hammingDistanceHex64(a, b) {
+      try {
+        if (!a || !b) return Number.POSITIVE_INFINITY;
+        const x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+        let n = x;
+        let count = 0;
+        while (n) {
+          n &= n - 1n;
+          count += 1;
+        }
+        return count;
+      } catch {
+        return Number.POSITIVE_INFINITY;
+      }
+    }
+
+    function getBestResidentMatch(faceHash, maxDistance = 10) {
+      if (!faceHash) return null;
+      let best = null;
+      let bestDist = Number.POSITIVE_INFINITY;
+
+      for (const r of globalResidents) {
+        if (!r) continue;
+        const candidates = [];
+        if (typeof r.faceHash === 'string') candidates.push(r.faceHash);
+        if (Array.isArray(r.faceHashes)) candidates.push(...r.faceHashes.filter((h) => typeof h === 'string'));
+
+        for (const h of candidates) {
+          if (h === faceHash) return { resident: r, distance: 0 };
+          const d = hammingDistanceHex64(faceHash, h);
+          if (d < bestDist) {
+            bestDist = d;
+            best = r;
+          }
+        }
+      }
+
+      if (!best || bestDist > maxDistance) return null;
+      return { resident: best, distance: bestDist };
+    }
+
+    async function startEnrollCamera() {
+      const video = document.getElementById('enroll-video');
+      const img = document.getElementById('enroll-face-img');
+      const hint = document.getElementById('enroll-hint');
+      if (!video || !img || !hint) return;
+
+      try {
+        if (enrollStream) {
+          enrollStream.getTracks().forEach((t) => t.stop());
+          enrollStream = null;
+        }
+
+        enrollStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        video.srcObject = enrollStream;
+        await video.play().catch(() => {});
+        video.classList.remove('hidden-view');
+        img.classList.add('hidden-view');
+        hint.textContent = '請把臉置中後按「拍照建檔」';
+      } catch (e) {
+        hint.textContent = '無法開啟相機，請確認權限或改用通行紀錄的「加入」帶入照片';
+      }
+    }
+
+    function stopEnrollCamera() {
+      const video = document.getElementById('enroll-video');
+      if (video) video.srcObject = null;
+      if (enrollStream) {
+        enrollStream.getTracks().forEach((t) => t.stop());
+        enrollStream = null;
+      }
+    }
+
+    function clearEnrollFace() {
+      enrollFaceImage = null;
+      enrollFaceHash = null;
+      const video = document.getElementById('enroll-video');
+      const img = document.getElementById('enroll-face-img');
+      const hint = document.getElementById('enroll-hint');
+      if (img) {
+        img.src = '';
+        img.classList.add('hidden-view');
+      }
+      if (video) {
+        video.classList.add('hidden-view');
+      }
+      if (hint) hint.textContent = '可用相機拍照擷取人臉，或從通行紀錄按「加入」帶入人臉照片';
+      if (pendingResidentExtra) {
+        delete pendingResidentExtra.faceImage;
+        delete pendingResidentExtra.faceHash;
+      }
+      stopEnrollCamera();
+    }
+
+    async function setEnrollFaceFromDataUrl(dataUrl) {
+      enrollFaceImage = dataUrl;
+      try {
+        enrollFaceHash = await computeAHashFromDataUrl(dataUrl);
+      } catch {
+        enrollFaceHash = null;
+      }
+      if (!pendingResidentExtra) pendingResidentExtra = {};
+      pendingResidentExtra.faceImage = enrollFaceImage;
+      if (enrollFaceHash) pendingResidentExtra.faceHash = enrollFaceHash;
+
+      const img = document.getElementById('enroll-face-img');
+      const video = document.getElementById('enroll-video');
+      const hint = document.getElementById('enroll-hint');
+      if (img) {
+        img.src = dataUrl;
+        img.classList.remove('hidden-view');
+      }
+      if (video) video.classList.add('hidden-view');
+      if (hint) hint.textContent = enrollFaceHash ? '已擷取人臉照片，可直接儲存建檔' : '已擷取照片，可直接儲存建檔';
+    }
+
+    window.startEnrollCamera = startEnrollCamera;
+    window.captureEnrollFace = async () => {
+      const video = document.getElementById('enroll-video');
+      const hint = document.getElementById('enroll-hint');
+      if (!video || video.classList.contains('hidden-view') || video.videoWidth <= 0) {
+        if (hint) hint.textContent = '請先按「開啟相機」';
+        return;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      let faceDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+      const cropWithPadding = (box) => {
+        const padX = Math.round(box.width * 0.2);
+        const padY = Math.round(box.height * 0.3);
+        const x1 = Math.max(0, Math.round(box.x) - padX);
+        const y1 = Math.max(0, Math.round(box.y) - padY);
+        const x2 = Math.min(canvas.width, Math.round(box.x + box.width) + padX);
+        const y2 = Math.min(canvas.height, Math.round(box.y + box.height) + padY);
+        return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
+      };
+
+      let faceBox = null;
+      if (faceDetector) {
+        try {
+          const faces = await faceDetector.detect(video);
+          if (faces && faces.length > 0) faceBox = faces[0].boundingBox;
+        } catch {}
+      }
+
+      if (!faceBox) {
+        try {
+          const detectW = 160;
+          const detectH = 120;
+          const dCanvas = document.createElement('canvas');
+          dCanvas.width = detectW;
+          dCanvas.height = detectH;
+          const dCtx = dCanvas.getContext('2d', { willReadFrequently: true });
+          dCtx.drawImage(video, 0, 0, detectW, detectH);
+          const img = dCtx.getImageData(0, 0, detectW, detectH);
+          const data = img.data;
+          let minX = detectW, minY = detectH, maxX = -1, maxY = -1, count = 0;
+
+          for (let y = 0; y < detectH; y++) {
+            for (let x = 0; x < detectW; x++) {
+              const i = (y * detectW + x) * 4;
+              const r = data[i];
+              const g = data[i + 1];
+              const b = data[i + 2];
+              const maxRgb = Math.max(r, g, b);
+              const minRgb = Math.min(r, g, b);
+              const delta = maxRgb - minRgb;
+              const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+              const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+
+              const isSkin =
+                r > 95 &&
+                g > 40 &&
+                b > 20 &&
+                delta > 15 &&
+                r > g &&
+                r > b &&
+                cb >= 77 &&
+                cb <= 127 &&
+                cr >= 133 &&
+                cr <= 173 &&
+                !(r > 220 && g > 210 && b > 170);
+
+              if (isSkin) {
+                count++;
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          if (count >= 220 && maxX > minX && maxY > minY) {
+            const w = maxX - minX + 1;
+            const h = maxY - minY + 1;
+            const areaRatio = (w * h) / (detectW * detectH);
+            if (areaRatio >= 0.02) {
+              const scaleX = canvas.width / detectW;
+              const scaleY = canvas.height / detectH;
+              faceBox = { x: minX * scaleX, y: minY * scaleY, width: w * scaleX, height: h * scaleY };
+            }
+          }
+        } catch {}
+      }
+
+      if (faceBox) {
+        const safe = cropWithPadding(faceBox);
+        const faceCanvas = document.createElement('canvas');
+        faceCanvas.width = safe.w;
+        faceCanvas.height = safe.h;
+        const fCtx = faceCanvas.getContext('2d');
+        fCtx.drawImage(canvas, safe.x, safe.y, safe.w, safe.h, 0, 0, safe.w, safe.h);
+        faceDataUrl = faceCanvas.toDataURL('image/jpeg', 0.9);
+      } else if (hint) {
+        hint.textContent = '未偵測到人臉，已使用全畫面照片（可再試一次讓臉更靠近）';
+      }
+
+      await setEnrollFaceFromDataUrl(faceDataUrl);
+      stopEnrollCamera();
+    };
+    window.clearEnrollFace = clearEnrollFace;
 
     function loadLocalState() {
       try {
@@ -969,23 +1250,48 @@
         const timestamp = now.getTime();
         let logData;
 
-        const hasResidents = globalResidents.length > 0;
         const faceOk = faceBox ? faceAreaRatio >= 0.05 : false;
-        const isSuccess = hasResidents && faceOk;
+        let match = null;
+        let faceHash = null;
+        if (faceOk) {
+          try {
+            faceHash = await computeAHashFromDataUrl(faceCropDataUrl);
+            match = getBestResidentMatch(faceHash, 12);
+          } catch {}
+        }
+        const isSuccess = !!match?.resident;
 
         if (isSuccess) {
-          const idx = globalResidents.length > 0 ? (hashStringToUint32(faceCropDataUrl) % globalResidents.length) : 0;
-          const resident = globalResidents[idx];
+          const resident = match.resident;
           document.getElementById('scan-success').classList.remove('hidden-view');
           document.getElementById('success-name').textContent = resident.name;
           document.getElementById('success-unit').textContent = resident.unit;
           
           logData = { time: timeStr, timestamp, name: resident.name, unit: resident.unit, status: 'success', method: 'Face ID', faceImage: faceCropDataUrl };
           upsertCaptureCard({ time: timeStr, status: 'success', name: resident.name, unit: resident.unit, faceImage: faceCropDataUrl });
+
+          if (faceHash && match.distance > 0) {
+            const existing = Array.isArray(resident.faceHashes) ? resident.faceHashes : [];
+            if (!existing.includes(faceHash)) {
+              resident.faceHashes = [...existing, faceHash];
+              if (!resident.faceHash) resident.faceHash = faceHash;
+
+              if (currentUser && db) {
+                try {
+                  await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'residents', resident.id), {
+                    faceHash: resident.faceHash,
+                    faceHashes: resident.faceHashes
+                  });
+                } catch {}
+              } else {
+                persistLocalState();
+              }
+            }
+          }
         } else {
           document.getElementById('scan-failed').classList.remove('hidden-view');
-          logData = { time: timeStr, timestamp, name: '未授權人士', unit: '-', status: 'failed', method: 'Face ID', faceImage: faceCropDataUrl };
           const label = faceOk ? '陌生人' : '未知（距離過遠）';
+          logData = { time: timeStr, timestamp, name: label, unit: '-', status: 'failed', method: 'Face ID', faceImage: faceCropDataUrl };
           upsertCaptureCard({ time: timeStr, status: 'failed', name: label, unit: `來源: ${source}`, faceImage: faceCropDataUrl });
         }
 
@@ -1117,6 +1423,20 @@
 
       if (prefill?.name !== undefined) document.getElementById('input-res-name').value = prefill.name || '';
       if (prefill?.unit !== undefined) document.getElementById('input-res-unit').value = prefill.unit || '';
+
+      const img = document.getElementById('enroll-face-img');
+      const video = document.getElementById('enroll-video');
+      if (video) video.classList.add('hidden-view');
+      if (img) img.classList.add('hidden-view');
+
+      if (pendingResidentExtra?.faceImage) {
+        setEnrollFaceFromDataUrl(pendingResidentExtra.faceImage);
+      } else {
+        enrollFaceImage = null;
+        enrollFaceHash = null;
+        const hint = document.getElementById('enroll-hint');
+        if (hint) hint.textContent = '可用相機拍照擷取人臉，或從通行紀錄按「加入」帶入人臉照片';
+      }
     };
     window.closeAddModal = () => {
       document.getElementById('add-modal').classList.add('hidden-view');
@@ -1124,6 +1444,9 @@
       document.getElementById('input-res-unit').value = '';
       pendingResidentExtra = null;
       pendingAfterSaveTab = null;
+      enrollFaceImage = null;
+      enrollFaceHash = null;
+      stopEnrollCamera();
     };
 
     window.saveResident = async () => {
@@ -1139,18 +1462,31 @@
         createdAt: Date.now(),
         ...(extra ? extra : {})
       };
+      if (extra?.faceImage) {
+        try {
+          payload.faceHash = await computeAHashFromDataUrl(extra.faceImage);
+        } catch {}
+      }
 
       if (currentUser && db) {
         try {
-          await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'residents'), payload);
+          if (extra?.sourceResidentId) {
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'residents', extra.sourceResidentId), payload);
+          } else {
+            await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'residents'), payload);
+          }
           closeAddModal();
           if (pendingAfterSaveTab) switchTab(pendingAfterSaveTab);
         } catch(e) { console.error("Error saving resident:", e); }
       } else {
-        globalResidents = [
-          { id: createLocalId(), ...payload },
-          ...globalResidents
-        ];
+        if (extra?.sourceResidentId) {
+          globalResidents = globalResidents.map((r) => r.id === extra.sourceResidentId ? { ...r, ...payload } : r);
+        } else {
+          globalResidents = [
+            { id: createLocalId(), ...payload },
+            ...globalResidents
+          ];
+        }
         persistLocalState();
         closeAddModal();
         renderDashboardData();
@@ -1202,6 +1538,29 @@
         renderDashboardData();
       }
       selectedLogIds = new Set();
+    };
+
+    window.editResident = async (residentId) => {
+      const resident = globalResidents.find((r) => r.id === residentId);
+      if (!resident) return;
+      window.openAddModal(
+        { name: resident.name || '', unit: resident.unit || '' },
+        { ...(resident.faceImage ? { faceImage: resident.faceImage } : {}), ...(resident.faceHash ? { faceHash: resident.faceHash } : {}), sourceResidentId: resident.id },
+        'residents'
+      );
+    };
+
+    window.deleteResident = async (residentId) => {
+      if (!residentId) return;
+      if (currentUser && db) {
+        try {
+          await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'residents', residentId));
+        } catch (e) { console.error('Delete resident failed:', e); }
+      } else {
+        globalResidents = globalResidents.filter((r) => r.id !== residentId);
+        persistLocalState();
+        renderDashboardData();
+      }
     };
 
     window.addResidentFromLog = async (logId) => {
@@ -1279,13 +1638,26 @@
 
       document.getElementById('residents-tbody').innerHTML = globalResidents.map(r => `
         <tr class="hover:bg-slate-50">
+          <td class="px-6 py-4">
+            ${r.faceImage
+              ? `<img src="${r.faceImage}" alt="face" class="resident-face-img"/>`
+              : `<div class="resident-face-empty">無圖</div>`
+            }
+          </td>
           <td class="px-6 py-4 text-slate-600 font-mono text-sm">${r.id.substring(0, 6)}...</td>
           <td class="px-6 py-4 font-medium text-slate-800">${r.name || ''}</td>
           <td class="px-6 py-4 text-slate-600">${r.unit || ''}</td>
           <td class="px-6 py-4">
-            <span class="text-emerald-600 text-sm font-medium flex items-center gap-1">
-              <i data-lucide="shield-check" class="w-4 h-4"></i> 已建檔
-            </span>
+            ${r.faceHash || r.faceImage
+              ? `<span class="text-emerald-600 text-sm font-medium flex items-center gap-1"><i data-lucide="shield-check" class="w-4 h-4"></i> 已授權</span>`
+              : `<span class="text-slate-500 text-sm font-medium flex items-center gap-1"><i data-lucide="user" class="w-4 h-4"></i> 未綁定</span>`
+            }
+          </td>
+          <td class="px-6 py-4">
+            <div class="resident-ops">
+              <button type="button" class="resident-edit-btn" onclick="editResident('${r.id}')">編輯</button>
+              <button type="button" class="resident-del-btn" onclick="deleteResident('${r.id}')">刪除</button>
+            </div>
           </td>
         </tr>
       `).join('');
