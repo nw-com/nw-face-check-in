@@ -100,10 +100,13 @@
     <div id="scanner-info">
       <div class="bg-slate-950/70 border border-slate-700 rounded-2xl p-4 backdrop-blur-sm shadow-2xl">
         <div class="flex items-center justify-between gap-4">
-          <div class="text-sm font-semibold text-slate-100">最新擷取</div>
-          <div id="auto-recog-status" class="text-xs text-slate-300"></div>
+          <div id="capture-title" class="text-sm font-semibold text-slate-100 hidden-view">最新擷取</div>
+          <div id="auto-recog-status" class="text-xs text-slate-300">
+            <span id="auto-recog-status-text">等待人臉...</span>
+            <span id="idle-countdown" class="idle-countdown hidden-view">60</span>
+          </div>
         </div>
-        <div id="capture-feed" class="mt-3"></div>
+        <div id="capture-feed" class="mt-3 hidden-view"></div>
       </div>
     </div>
 
@@ -359,10 +362,13 @@
     let didCaptureInThisPresence = false;
     let faceDetectInFlight = false;
     let lastFaceSeenAt = 0;
+    let lastFaceDetectActivityAt = 0;
+    let isCameraPaused = false;
     let isAdminLoggedIn = false;
     let isFirebaseEnabled = false;
     const localStateKey = 'nw-face-check-in:state:v1';
     let switcherAutoHideId = null;
+    let captureAutoHideId = null;
     let selectedLogIds = new Set();
     let pendingResidentExtra = null;
     let pendingAfterSaveTab = null;
@@ -400,8 +406,48 @@
     }
 
     function setAutoRecogStatus(text) {
-      const el = document.getElementById('auto-recog-status');
-      if (el) el.textContent = text;
+      const textEl = document.getElementById('auto-recog-status-text');
+      if (textEl) textEl.textContent = text;
+    }
+
+    function setIdleCountdown(seconds) {
+      const el = document.getElementById('idle-countdown');
+      if (!el) return;
+      if (seconds === null || seconds === undefined) {
+        el.classList.add('hidden-view');
+        return;
+      }
+      el.textContent = `${seconds}`;
+      el.classList.remove('hidden-view');
+    }
+
+    function updateIdleCountdownUi() {
+      if (isCameraPaused || !cameraStream || isFacePresent) {
+        setIdleCountdown(null);
+        return;
+      }
+      const remaining = Math.max(0, 60 - Math.floor((Date.now() - lastFaceDetectActivityAt) / 1000));
+      setIdleCountdown(remaining);
+    }
+
+    function showLatestCaptureFor10s() {
+      const title = document.getElementById('capture-title');
+      const feed = document.getElementById('capture-feed');
+      if (!title || !feed) return;
+
+      title.classList.remove('hidden-view');
+      feed.classList.remove('hidden-view');
+
+      if (captureAutoHideId) {
+        window.clearTimeout(captureAutoHideId);
+        captureAutoHideId = null;
+      }
+
+      captureAutoHideId = window.setTimeout(() => {
+        title.classList.add('hidden-view');
+        feed.classList.add('hidden-view');
+        captureAutoHideId = null;
+      }, 10000);
     }
 
     function fitTextToOneLine(el, options = {}) {
@@ -718,6 +764,42 @@
     }
 
     // --- 攝影機控制 ---
+    function showCameraPausedUi() {
+      const loading = document.getElementById('cam-loading');
+      const statusDot = document.getElementById('camera-status-dot');
+      const statusText = document.getElementById('camera-status-text');
+      if (!loading || !statusDot || !statusText) return;
+
+      loading.classList.remove('hidden-view');
+      loading.innerHTML = `
+        <div style="text-align:center; padding: 0 12px;">
+          <i data-lucide="power" class="w-10 h-10 text-slate-200 mb-4"></i>
+          <div class="text-slate-100 text-sm font-bold">攝影機已暫停</div>
+          <div class="text-slate-300 text-xs mt-2">已 60 秒未偵測到人臉</div>
+          <button data-action="resume-camera" class="mt-4" style="border:0; cursor:pointer; padding:10px 14px; border-radius:12px; background:#2563eb; color:#fff; font-weight:600; font-size:13px;">
+            重新開啟攝影機
+          </button>
+        </div>
+      `;
+
+      statusDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+      statusText.textContent = '攝影機已暫停';
+      statusText.classList.remove('status-live');
+      statusText.classList.remove('status-fail');
+      setIdleCountdown(null);
+
+      lucide.createIcons();
+      requestAnimationFrame(() => refreshHeaderTextFit());
+
+      const btn = loading.querySelector('[data-action="resume-camera"]');
+      if (btn) {
+        btn.onclick = async () => {
+          isCameraPaused = false;
+          await startCamera();
+        };
+      }
+    }
+
     async function startCamera() {
       const video = document.getElementById('webcam');
       const overlay = document.getElementById('face-overlay');
@@ -726,6 +808,8 @@
       const statusText = document.getElementById('camera-status-text');
 
       const setUiOk = () => {
+        isCameraPaused = false;
+        lastFaceDetectActivityAt = Date.now();
         loading.classList.add('hidden-view');
         statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
         statusText.textContent = '攝影機運作中（即時畫面）';
@@ -792,7 +876,7 @@
 
       try {
         if (!cameraStream) {
-          const candidates = ['environment', 'user'];
+          const candidates = ['user', 'environment'];
           let lastError = null;
 
           for (const facingMode of candidates) {
@@ -836,6 +920,7 @@
 
     function stopCamera() {
       stopFaceLoop();
+      setIdleCountdown(null);
       if (cameraStream) {
         cameraStream.getTracks().forEach(track => track.stop());
         cameraStream = null;
@@ -1043,11 +1128,21 @@
       if (!faceDetector) {
         setAutoRecogStatus('自動辨識（輔助模式）');
       }
+      lastFaceDetectActivityAt = Date.now();
 
       const tick = async () => {
         if (!cameraStream) return;
         if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
         if (faceDetectInFlight) return;
+
+        const now0 = Date.now();
+        updateIdleCountdownUi();
+        if (!isCameraPaused && now0 - lastFaceDetectActivityAt > 60000) {
+          isCameraPaused = true;
+          stopCamera();
+          showCameraPausedUi();
+          return;
+        }
 
         if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
           overlay.width = video.videoWidth;
@@ -1065,6 +1160,7 @@
           if (boxVideo) {
             const now = Date.now();
             const box = boxVideo;
+            lastFaceDetectActivityAt = now;
 
             const alpha = 0.45;
             if (!smoothedBox) {
@@ -1108,9 +1204,8 @@
             !isScanning &&
             cameraStream &&
             isFacePresent &&
-            !didCaptureInThisPresence &&
             !!lastFaceBox &&
-            now - lastAutoCaptureAt > 5000;
+            now - lastAutoCaptureAt > 10000;
 
           if (shouldAutoCapture) {
             lastAutoCaptureAt = now;
@@ -1142,6 +1237,7 @@
       lastFaceBox = null;
       faceDetectInFlight = false;
       lastFaceSeenAt = 0;
+      lastFaceDetectActivityAt = 0;
       const faceBoxEl = document.getElementById('face-box');
       if (faceBoxEl) faceBoxEl.classList.add('hidden-view');
       const overlay = document.getElementById('face-overlay');
@@ -1183,6 +1279,7 @@
       `;
 
       container.replaceChildren(card);
+      showLatestCaptureFor10s();
     }
 
     window.captureAndRecognize = async (options = {}) => {
