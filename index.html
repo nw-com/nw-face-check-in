@@ -30,30 +30,38 @@
 </head>
 <body class="bg-slate-100 font-sans min-h-screen text-slate-800">
 
-  <!-- 頂部視圖切換器 -->
-  <div id="view-switcher" class="fixed top-4 right-4 z-50 bg-white shadow-lg rounded-full p-1 flex gap-1 border border-slate-200">
-    <button id="btn-view-scanner" onclick="switchView('scanner')" class="switcher-btn is-active px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 bg-slate-900 text-white">
-      <i data-lucide="scan-face" class="w-4 h-4"></i> 設備端 (大門鏡頭)
-    </button>
-    <button id="btn-view-dashboard" onclick="switchView('dashboard')" class="switcher-btn px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 text-slate-600 hover:bg-slate-100">
-      <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 管理端 (需登入)
-    </button>
-  </div>
-
   <!-- ==================== 1. 設備端 (Scanner View - 真實攝影機) ==================== -->
-  <div id="view-scanner" class="flex flex-col items-center justify-center min-h-screen bg-slate-900 text-white p-6 relative overflow-hidden">
-    <div id="scanner-topbar" class="absolute top-0 left-0 w-full p-4 flex justify-between items-center text-slate-400 text-sm border-b border-slate-800 z-10">
+  <div id="view-scanner" class="bg-slate-900 text-white overflow-hidden">
+    <div id="scanner-header">
       <div class="flex items-center gap-2">
-        <i data-lucide="camera" class="w-4 h-4"></i> <span>大門主攝影機 (即時畫面)</span>
+        <i data-lucide="camera" class="w-4 h-4"></i>
+        <div id="camera-title">大門</div>
       </div>
-      <div class="flex items-center gap-2">
-        <span id="camera-status-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <span id="camera-status-text">系統連線正常</span>
+
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+          <span id="camera-status-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="camera-status-text" class="status-live">攝影機運作中（即時畫面）</span>
+        </div>
+
+        <div id="view-switcher-shell">
+          <button id="btn-switcher-toggle" type="button" class="switcher-toggle" aria-label="功能選單">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div id="view-switcher-panel" class="switcher-panel">
+            <button id="btn-view-scanner" onclick="switchView('scanner')" class="switcher-btn is-active px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 bg-slate-900 text-white">
+              <i data-lucide="scan-face" class="w-4 h-4"></i> 設備端 (大門鏡頭)
+            </button>
+            <button id="btn-view-dashboard" onclick="switchView('dashboard')" class="switcher-btn px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-2 text-slate-600 hover:bg-slate-100">
+              <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 管理端 (需登入)
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- 真實攝影機區域 -->
-    <div id="camera-container" class="relative w-80 h-[28rem] border-2 border-slate-700 rounded-2xl overflow-hidden bg-black shadow-2xl flex items-center justify-center">
+    <div id="scanner-video">
+      <div id="camera-container" class="relative w-80 h-[28rem] border-2 border-slate-700 rounded-2xl overflow-hidden bg-black shadow-2xl flex items-center justify-center">
       
       <!-- Video Element -->
       <video id="webcam" autoplay playsinline class="absolute inset-0 w-full h-full object-cover"></video>
@@ -86,15 +94,23 @@
         <h2 class="text-3xl font-bold text-white mb-2">辨識失敗</h2>
         <p class="text-red-200">未授權的通行，請聯繫保全。</p>
       </div>
+      </div>
     </div>
 
-    <div id="capture-panel" class="absolute bottom-0 left-0 w-full p-4 z-10">
+    <div id="scanner-info">
       <div class="bg-slate-950/70 border border-slate-700 rounded-2xl p-4 backdrop-blur-sm shadow-2xl">
         <div class="flex items-center justify-between gap-4">
           <div class="text-sm font-semibold text-slate-100">最新擷取</div>
           <div id="auto-recog-status" class="text-xs text-slate-300"></div>
         </div>
         <div id="capture-feed" class="mt-3"></div>
+      </div>
+    </div>
+
+    <div id="scanner-footer">
+      <div class="bg-slate-950/60 border border-slate-700 rounded-2xl p-4 backdrop-blur-sm">
+        <div class="text-slate-200 text-sm font-semibold">廣告列</div>
+        <div class="text-slate-400 text-xs mt-2">此區塊可放置公告、住戶通知或廣告內容</div>
       </div>
     </div>
   </div>
@@ -111,13 +127,32 @@
       </div>
       
       <div class="space-y-5">
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">電子郵件 (帳號)</label>
-          <input type="email" id="login-email" class="w-full border border-slate-300 p-3 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="admin@example.com">
+        <div class="text-center">
+          <button onclick="switchView('scanner')" class="text-slate-500 hover:text-blue-700 text-sm font-medium">返回設備端</button>
         </div>
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">密碼</label>
-          <input type="password" id="login-password" class="w-full border border-slate-300 p-3 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="••••••••">
+          <div class="label-row mb-1">
+            <label class="block text-sm font-medium text-slate-700">電子郵件 (帳號)</label>
+            <label class="remember-me">
+              <input id="remember-me" type="checkbox">
+              <span>記住我</span>
+            </label>
+          </div>
+          <div class="input-wrap">
+            <input type="email" id="login-email" class="login-input" placeholder="admin@example.com">
+          </div>
+        </div>
+        <div>
+          <div class="label-row mb-1">
+            <label class="block text-sm font-medium text-slate-700">密碼</label>
+            <div></div>
+          </div>
+          <div class="input-wrap">
+            <input type="password" id="login-password" class="login-input" placeholder="••••••••">
+            <button id="toggle-password" type="button" class="input-icon-btn" aria-label="顯示密碼">
+              <i data-lucide="eye" class="w-5 h-5"></i>
+            </button>
+          </div>
         </div>
         
         <div id="login-error" class="text-red-500 text-sm hidden-view text-center"></div>
@@ -237,11 +272,21 @@
           <table class="w-full text-left">
             <thead class="bg-slate-50 text-slate-500 text-sm">
               <tr>
+                <th class="px-6 py-4 font-medium">圖片</th>
                 <th class="px-6 py-4 font-medium">時間</th>
                 <th class="px-6 py-4 font-medium">狀態</th>
                 <th class="px-6 py-4 font-medium">姓名</th>
                 <th class="px-6 py-4 font-medium">戶別</th>
-                <th class="px-6 py-4 font-medium">通行方式</th>
+                <th class="px-6 py-4 font-medium">
+                  <div class="logs-action-header">
+                    <span>操作</span>
+                    <label class="logs-select-all">
+                      <input type="checkbox" id="logs-select-all" onchange="toggleSelectAllLogs(this.checked)">
+                      <span>全選</span>
+                    </label>
+                    <button type="button" class="logs-del-btn" onclick="deleteSelectedLogs()">刪除所選</button>
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody id="logs-tbody" class="divide-y divide-slate-100"></tbody>
@@ -282,7 +327,7 @@
     import { 
       getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken
     } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
-    import { getFirestore, collection, onSnapshot, addDoc } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+    import { getFirestore, collection, onSnapshot, addDoc, deleteDoc, doc } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
     // --- 全域狀態 ---
     let db, auth, currentUser, appId;
@@ -303,6 +348,34 @@
     let isAdminLoggedIn = false;
     let isFirebaseEnabled = false;
     const localStateKey = 'nw-face-check-in:state:v1';
+    let switcherAutoHideId = null;
+    let selectedLogIds = new Set();
+    let pendingResidentExtra = null;
+    let pendingAfterSaveTab = null;
+
+    function openViewSwitcher() {
+      const shell = document.getElementById('view-switcher-shell');
+      if (!shell) return;
+      shell.classList.add('is-open');
+      scheduleViewSwitcherAutoHide();
+    }
+
+    function closeViewSwitcher() {
+      const shell = document.getElementById('view-switcher-shell');
+      if (!shell) return;
+      shell.classList.remove('is-open');
+      if (switcherAutoHideId) {
+        window.clearTimeout(switcherAutoHideId);
+        switcherAutoHideId = null;
+      }
+    }
+
+    function scheduleViewSwitcherAutoHide(delayMs = 2500) {
+      if (switcherAutoHideId) window.clearTimeout(switcherAutoHideId);
+      switcherAutoHideId = window.setTimeout(() => {
+        closeViewSwitcher();
+      }, delayMs);
+    }
 
     function createLocalId() {
       if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
@@ -312,6 +385,34 @@
     function setAutoRecogStatus(text) {
       const el = document.getElementById('auto-recog-status');
       if (el) el.textContent = text;
+    }
+
+    function fitTextToOneLine(el, options = {}) {
+      if (!el) return;
+      const minPx = typeof options.minPx === 'number' ? options.minPx : 10;
+      const maxPx = typeof options.maxPx === 'number' ? options.maxPx : null;
+
+      const computed = window.getComputedStyle(el);
+      const base = maxPx ?? Math.round(parseFloat(computed.fontSize || '14'));
+
+      el.style.whiteSpace = 'nowrap';
+      el.style.fontSize = `${base}px`;
+
+      const maxIterations = 24;
+      let size = base;
+      let i = 0;
+      while (i < maxIterations && el.scrollWidth > el.clientWidth && size > minPx) {
+        size = Math.max(minPx, size - 0.5);
+        el.style.fontSize = `${size}px`;
+        i += 1;
+      }
+    }
+
+    function refreshHeaderTextFit() {
+      const title = document.getElementById('camera-title');
+      const status = document.getElementById('camera-status-text');
+      if (title) fitTextToOneLine(title, { minPx: 10, maxPx: 14 });
+      if (status) fitTextToOneLine(status, { minPx: 10, maxPx: 14 });
     }
 
     function loadLocalState() {
@@ -343,10 +444,13 @@
       const statusDot = document.getElementById('camera-status-dot');
       const statusText = document.getElementById('camera-status-text');
 
-      const setUiOk = (label) => {
+      const setUiOk = () => {
         loading.classList.add('hidden-view');
         statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
-        statusText.textContent = label;
+        statusText.textContent = '攝影機運作中（即時畫面）';
+        statusText.classList.add('status-live');
+        statusText.classList.remove('status-fail');
+        requestAnimationFrame(() => refreshHeaderTextFit());
       };
 
       const setUiFail = (err) => {
@@ -391,7 +495,10 @@
         `;
         statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
         statusText.textContent = '攝影機連線失敗';
+        statusText.classList.add('status-fail');
+        statusText.classList.remove('status-live');
         lucide.createIcons();
+        requestAnimationFrame(() => refreshHeaderTextFit());
 
         const btn = loading.querySelector('[data-action="retry-camera"]');
         if (btn) {
@@ -430,7 +537,7 @@
 
         video.classList.toggle('mirror', cameraFacingMode === 'user');
         overlay.classList.toggle('mirror', cameraFacingMode === 'user');
-        setUiOk(cameraFacingMode === 'environment' ? '攝影機運作中（後鏡頭）' : '攝影機運作中（前鏡頭）');
+        setUiOk();
 
         if (!faceDetector && 'FaceDetector' in window) {
           try {
@@ -462,19 +569,99 @@
       const ctx = overlay.getContext('2d');
       const container = document.getElementById('camera-container');
       const faceBoxEl = document.getElementById('face-box');
+      const detectCanvas = document.createElement('canvas');
+      const detectCtx = detectCanvas.getContext('2d', { willReadFrequently: true });
+      const detectW = 160;
+      const detectH = 120;
+      detectCanvas.width = detectW;
+      detectCanvas.height = detectH;
+      let smoothedBox = null;
 
       const clear = () => {
         ctx.clearRect(0, 0, overlay.width, overlay.height);
         faceBoxEl.classList.add('hidden-view');
       };
 
-      const updateFaceBox = (rawBox) => {
-        if (!container || !faceBoxEl) return;
+      const detectFaceBoxViaSkin = () => {
+        try {
+          detectCtx.drawImage(video, 0, 0, detectW, detectH);
+          const img = detectCtx.getImageData(0, 0, detectW, detectH);
+          const data = img.data;
+
+          let minX = detectW;
+          let minY = detectH;
+          let maxX = -1;
+          let maxY = -1;
+          let count = 0;
+
+          for (let y = 0; y < detectH; y++) {
+            for (let x = 0; x < detectW; x++) {
+              const i = (y * detectW + x) * 4;
+              const r = data[i];
+              const g = data[i + 1];
+              const b = data[i + 2];
+
+              const maxRgb = Math.max(r, g, b);
+              const minRgb = Math.min(r, g, b);
+              const delta = maxRgb - minRgb;
+
+              const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+              const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+
+              const isSkin =
+                r > 95 &&
+                g > 40 &&
+                b > 20 &&
+                delta > 15 &&
+                r > g &&
+                r > b &&
+                cb >= 77 &&
+                cb <= 127 &&
+                cr >= 133 &&
+                cr <= 173 &&
+                !(r > 220 && g > 210 && b > 170);
+
+              if (isSkin) {
+                count++;
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          if (count < 220) return null;
+          if (maxX <= minX || maxY <= minY) return null;
+
+          const w = maxX - minX + 1;
+          const h = maxY - minY + 1;
+          const areaRatio = (w * h) / (detectW * detectH);
+          if (areaRatio < 0.02) return null;
+
+          const aspect = w / h;
+          if (aspect < 0.45 || aspect > 1.25) return null;
+
+          const scaleX = video.videoWidth / detectW;
+          const scaleY = video.videoHeight / detectH;
+
+          return {
+            x: minX * scaleX,
+            y: minY * scaleY,
+            width: w * scaleX,
+            height: h * scaleY
+          };
+        } catch {
+          return null;
+        }
+      };
+
+      const getCoverTransform = () => {
         const videoW = video.videoWidth;
         const videoH = video.videoHeight;
         const containerW = container.clientWidth;
         const containerH = container.clientHeight;
-        if (videoW <= 0 || videoH <= 0 || containerW <= 0 || containerH <= 0) return;
+        if (videoW <= 0 || videoH <= 0 || containerW <= 0 || containerH <= 0) return null;
 
         const scale = Math.max(containerW / videoW, containerH / videoH);
         const displayW = videoW * scale;
@@ -482,34 +669,98 @@
         const offsetX = (containerW - displayW) / 2;
         const offsetY = (containerH - displayH) / 2;
 
-        let x = rawBox.x;
-        let y = rawBox.y;
-        let w = rawBox.width;
-        let h = rawBox.height;
+        return { videoW, videoH, containerW, containerH, scale, offsetX, offsetY };
+      };
+
+      const clampVideoBox = (b) => {
+        const t = getCoverTransform();
+        if (!t) return null;
+        const x1 = Math.max(0, Math.min(t.videoW, b.x));
+        const y1 = Math.max(0, Math.min(t.videoH, b.y));
+        const x2 = Math.max(0, Math.min(t.videoW, b.x + b.width));
+        const y2 = Math.max(0, Math.min(t.videoH, b.y + b.height));
+        const w = Math.max(1, x2 - x1);
+        const h = Math.max(1, y2 - y1);
+        return { x: x1, y: y1, width: w, height: h };
+      };
+
+      const padVideoBox = (b) => {
+        const padX = b.width * 0.15;
+        const padY = b.height * 0.25;
+        return clampVideoBox({
+          x: b.x - padX,
+          y: b.y - padY,
+          width: b.width + padX * 2,
+          height: b.height + padY * 2
+        });
+      };
+
+      const isDisplaySpaceBox = (b) => {
+        const containerW = container.clientWidth;
+        const containerH = container.clientHeight;
+        if (containerW <= 0 || containerH <= 0) return false;
+        if (b.x < -2 || b.y < -2) return false;
+        if (b.width <= 0 || b.height <= 0) return false;
+        return b.x + b.width <= containerW + 2 && b.y + b.height <= containerH + 2;
+      };
+
+      const displayBoxToVideoBox = (displayBox) => {
+        const t = getCoverTransform();
+        if (!t) return null;
+        let x = displayBox.x;
+        let y = displayBox.y;
+        let w = displayBox.width;
+        let h = displayBox.height;
 
         if (video.classList.contains('mirror')) {
-          x = videoW - (x + w);
+          x = t.containerW - (x + w);
         }
 
-        const left = offsetX + x * scale;
-        const top = offsetY + y * scale;
-        const width = w * scale;
-        const height = h * scale;
+        const vx = (x - t.offsetX) / t.scale;
+        const vy = (y - t.offsetY) / t.scale;
+        const vw = w / t.scale;
+        const vh = h / t.scale;
+        return clampVideoBox({ x: vx, y: vy, width: vw, height: vh });
+      };
 
-        faceBoxEl.style.left = `${left}px`;
-        faceBoxEl.style.top = `${top}px`;
-        faceBoxEl.style.width = `${width}px`;
-        faceBoxEl.style.height = `${height}px`;
+      const videoBoxToDisplayBox = (videoBox) => {
+        const t = getCoverTransform();
+        if (!t) return null;
+        let x = videoBox.x;
+        let y = videoBox.y;
+        let w = videoBox.width;
+        let h = videoBox.height;
+
+        if (video.classList.contains('mirror')) {
+          x = t.videoW - (x + w);
+        }
+
+        return {
+          left: t.offsetX + x * t.scale,
+          top: t.offsetY + y * t.scale,
+          width: w * t.scale,
+          height: h * t.scale
+        };
+      };
+
+      const setFaceBoxFromVideoBox = (videoBox) => {
+        const b = videoBoxToDisplayBox(videoBox);
+        if (!b) return;
+        faceBoxEl.style.left = `${b.left}px`;
+        faceBoxEl.style.top = `${b.top}px`;
+        faceBoxEl.style.width = `${b.width}px`;
+        faceBoxEl.style.height = `${b.height}px`;
         faceBoxEl.classList.remove('hidden-view');
       };
 
+      const toVideoBox = (rawBox) => {
+        if (!rawBox) return null;
+        const box = isDisplaySpaceBox(rawBox) ? displayBoxToVideoBox(rawBox) : clampVideoBox(rawBox);
+        return box ? padVideoBox(box) : null;
+      };
+
       if (!faceDetector) {
-        clear();
-        lastFaceBox = null;
-        isFacePresent = false;
-        didCaptureInThisPresence = false;
-        setAutoRecogStatus('自動辨識未支援（建議使用 Chrome）');
-        return;
+        setAutoRecogStatus('自動辨識（輔助模式）');
       }
 
       const tick = async () => {
@@ -524,14 +775,29 @@
 
         try {
           faceDetectInFlight = true;
-          const faces = await faceDetector.detect(video);
+          const faces = faceDetector ? await faceDetector.detect(video) : [];
           clear();
 
-          if (faces.length > 0) {
+          const detectedBox = faces.length > 0 ? faces[0].boundingBox : detectFaceBoxViaSkin();
+
+          const boxVideo = toVideoBox(detectedBox);
+          if (boxVideo) {
             const now = Date.now();
-            const face = faces[0];
-            const box = face.boundingBox;
-            updateFaceBox(box);
+            const box = boxVideo;
+
+            const alpha = 0.45;
+            if (!smoothedBox) {
+              smoothedBox = { ...box };
+            } else {
+              smoothedBox = {
+                x: smoothedBox.x + (box.x - smoothedBox.x) * alpha,
+                y: smoothedBox.y + (box.y - smoothedBox.y) * alpha,
+                width: smoothedBox.width + (box.width - smoothedBox.width) * alpha,
+                height: smoothedBox.height + (box.height - smoothedBox.height) * alpha
+              };
+            }
+
+            setFaceBoxFromVideoBox(smoothedBox);
             lastFaceSeenAt = now;
             if (!isFacePresent) {
               isFacePresent = true;
@@ -542,7 +808,7 @@
               faceDetectedStreak += 1;
               if (!didCaptureInThisPresence) setAutoRecogStatus(`偵測到人臉（${Math.min(faceDetectedStreak, 3)}/3）`);
             }
-            lastFaceBox = box;
+            lastFaceBox = smoothedBox;
           } else {
             const now = Date.now();
             if (isFacePresent && now - lastFaceSeenAt > 900) {
@@ -550,6 +816,7 @@
               didCaptureInThisPresence = false;
               faceDetectedStreak = 0;
               lastFaceBox = null;
+              smoothedBox = null;
               setAutoRecogStatus('等待人臉...');
             }
           }
@@ -594,6 +861,8 @@
       lastFaceBox = null;
       faceDetectInFlight = false;
       lastFaceSeenAt = 0;
+      const faceBoxEl = document.getElementById('face-box');
+      if (faceBoxEl) faceBoxEl.classList.add('hidden-view');
       const overlay = document.getElementById('face-overlay');
       if (overlay) {
         const ctx = overlay.getContext('2d');
@@ -613,22 +882,22 @@
     function upsertCaptureCard({ time, status, name, unit, faceImage }) {
       const container = document.getElementById('capture-feed');
       const card = document.createElement('div');
-      card.className = 'shrink-0 w-52 rounded-xl overflow-hidden border border-slate-700 bg-slate-900/60';
+      card.className = 'capture-card';
 
       const statusLabel = status === 'success' ? '住戶' : '陌生人';
       const statusClass = status === 'success' ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30' : 'bg-red-500/15 text-red-200 border-red-500/30';
 
       card.innerHTML = `
-        <div class="w-full h-28 bg-black">
-          <img src="${faceImage}" class="w-full h-full object-cover" alt="capture"/>
+        <div class="capture-img">
+          <img src="${faceImage}" alt="capture"/>
         </div>
-        <div class="p-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="text-slate-200 text-sm font-semibold truncate">${name}</div>
-            <div class="text-[11px] px-2 py-0.5 rounded-full border ${statusClass}">${statusLabel}</div>
+        <div class="capture-meta">
+          <div class="capture-title-row">
+            <div class="capture-name">${name}</div>
+            <div class="capture-badge ${statusClass}">${statusLabel}</div>
           </div>
-          <div class="text-slate-400 text-xs mt-1 truncate">${unit}</div>
-          <div class="text-slate-500 text-[11px] mt-2 font-mono">${time}</div>
+          <div class="capture-unit">${unit}</div>
+          <div class="capture-time">${time}</div>
         </div>
       `;
 
@@ -690,7 +959,7 @@
         faceCtx.drawImage(canvas, safe.x, safe.y, safe.w, safe.h, 0, 0, safe.w, safe.h);
         faceCropDataUrl = faceCanvas.toDataURL('image/jpeg', 0.9);
       }
-      
+
       // 3. 模擬 API 處理延遲 (1.5秒) 與隨機辨識結果
       setTimeout(async () => {
         document.getElementById('scan-active').classList.add('hidden-view');
@@ -711,11 +980,11 @@
           document.getElementById('success-name').textContent = resident.name;
           document.getElementById('success-unit').textContent = resident.unit;
           
-          logData = { time: timeStr, timestamp, name: resident.name, unit: resident.unit, status: 'success', method: 'Face ID' };
+          logData = { time: timeStr, timestamp, name: resident.name, unit: resident.unit, status: 'success', method: 'Face ID', faceImage: faceCropDataUrl };
           upsertCaptureCard({ time: timeStr, status: 'success', name: resident.name, unit: resident.unit, faceImage: faceCropDataUrl });
         } else {
           document.getElementById('scan-failed').classList.remove('hidden-view');
-          logData = { time: timeStr, timestamp, name: '未授權人士', unit: '-', status: 'failed', method: 'Face ID' };
+          logData = { time: timeStr, timestamp, name: '未授權人士', unit: '-', status: 'failed', method: 'Face ID', faceImage: faceCropDataUrl };
           const label = faceOk ? '陌生人' : '未知（距離過遠）';
           upsertCaptureCard({ time: timeStr, status: 'failed', name: label, unit: `來源: ${source}`, faceImage: faceCropDataUrl });
         }
@@ -745,6 +1014,7 @@
 
     // --- 介面與導航控制 ---
     window.switchView = (viewName) => {
+      closeViewSwitcher();
       // 判斷權限：如果想進入 Dashboard，必須登入
       if (viewName === 'dashboard') {
         if (!isAdminLoggedIn) {
@@ -795,6 +1065,7 @@
       const email = document.getElementById('login-email').value;
       const pwd = document.getElementById('login-password').value;
       const errorDiv = document.getElementById('login-error');
+      const remember = !!document.getElementById('remember-me')?.checked;
       
       if (!email || !pwd) {
         errorDiv.textContent = "請輸入帳號與密碼";
@@ -804,6 +1075,9 @@
       
       errorDiv.classList.add('hidden-view');
       document.getElementById('admin-email-display').textContent = `Admin: ${email}`;
+      try {
+        localStorage.setItem('nw-face-check-in:remember-email', remember ? email : '');
+      } catch {}
       isAdminLoggedIn = true;
       switchView('dashboard');
     };
@@ -828,15 +1102,28 @@
 
     window.handleLogout = () => {
       isAdminLoggedIn = false;
+      try {
+        const remember = !!document.getElementById('remember-me')?.checked;
+        if (!remember) localStorage.setItem('nw-face-check-in:remember-email', '');
+      } catch {}
       switchView('scanner');
     };
 
     // --- Firebase 儲存住戶 ---
-    window.openAddModal = () => document.getElementById('add-modal').classList.remove('hidden-view');
+    window.openAddModal = (prefill = null, extra = null, afterSaveTab = null) => {
+      document.getElementById('add-modal').classList.remove('hidden-view');
+      pendingResidentExtra = extra;
+      pendingAfterSaveTab = afterSaveTab;
+
+      if (prefill?.name !== undefined) document.getElementById('input-res-name').value = prefill.name || '';
+      if (prefill?.unit !== undefined) document.getElementById('input-res-unit').value = prefill.unit || '';
+    };
     window.closeAddModal = () => {
       document.getElementById('add-modal').classList.add('hidden-view');
       document.getElementById('input-res-name').value = '';
       document.getElementById('input-res-unit').value = '';
+      pendingResidentExtra = null;
+      pendingAfterSaveTab = null;
     };
 
     window.saveResident = async () => {
@@ -844,29 +1131,94 @@
       const unit = document.getElementById('input-res-unit').value.trim();
       if(!name || !unit) return;
 
+      const extra = pendingResidentExtra && typeof pendingResidentExtra === 'object' ? pendingResidentExtra : null;
+      const payload = {
+        name: name,
+        unit: unit,
+        registered: true,
+        createdAt: Date.now(),
+        ...(extra ? extra : {})
+      };
+
       if (currentUser && db) {
         try {
-          await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'residents'), {
-            name: name,
-            unit: unit,
-            registered: true,
-            createdAt: Date.now()
-          });
+          await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'residents'), payload);
           closeAddModal();
+          if (pendingAfterSaveTab) switchTab(pendingAfterSaveTab);
         } catch(e) { console.error("Error saving resident:", e); }
       } else {
         globalResidents = [
-          { id: createLocalId(), name, unit, registered: true, createdAt: Date.now() },
+          { id: createLocalId(), ...payload },
           ...globalResidents
         ];
         persistLocalState();
         closeAddModal();
         renderDashboardData();
+        if (pendingAfterSaveTab) switchTab(pendingAfterSaveTab);
       }
+    };
+
+    window.toggleLogSelection = (logId, checked) => {
+      if (checked) selectedLogIds.add(logId);
+      else selectedLogIds.delete(logId);
+      renderDashboardData();
+    };
+
+    window.toggleSelectAllLogs = (checked) => {
+      if (checked) {
+        selectedLogIds = new Set(globalLogs.map((l) => l.id));
+      } else {
+        selectedLogIds = new Set();
+      }
+      renderDashboardData();
+    };
+
+    window.deleteLog = async (logId) => {
+      if (!logId) return;
+      if (currentUser && db) {
+        try {
+          await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'logs', logId));
+        } catch (e) { console.error('Delete log failed:', e); }
+      } else {
+        globalLogs = globalLogs.filter((l) => l.id !== logId);
+        selectedLogIds.delete(logId);
+        persistLocalState();
+        renderDashboardData();
+      }
+    };
+
+    window.deleteSelectedLogs = async () => {
+      const ids = Array.from(selectedLogIds);
+      if (ids.length === 0) return;
+      if (currentUser && db) {
+        await Promise.all(ids.map(async (id) => {
+          try {
+            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'logs', id));
+          } catch (e) { console.error('Delete selected log failed:', e); }
+        }));
+      } else {
+        globalLogs = globalLogs.filter((l) => !selectedLogIds.has(l.id));
+        persistLocalState();
+        renderDashboardData();
+      }
+      selectedLogIds = new Set();
+    };
+
+    window.addResidentFromLog = async (logId) => {
+      const log = globalLogs.find((l) => l.id === logId);
+      if (!log) return;
+      const defaultName = log.name && log.name !== '未授權人士' ? log.name : '';
+      const defaultUnit = log.unit && log.unit !== '-' ? log.unit : '';
+      window.openAddModal(
+        { name: defaultName, unit: defaultUnit },
+        { faceImage: log.faceImage || null, sourceLogId: log.id },
+        'residents'
+      );
     };
 
     // --- 更新 UI 渲染函數 ---
     function renderDashboardData() {
+      selectedLogIds = new Set([...selectedLogIds].filter((id) => globalLogs.some((l) => l.id === id)));
       const successCount = globalLogs.filter(l => l.status === 'success').length;
       const failedCount = globalLogs.filter(l => l.status === 'failed').length;
       document.getElementById('stat-resident-count').textContent = globalResidents.length;
@@ -889,6 +1241,12 @@
 
       document.getElementById('logs-tbody').innerHTML = globalLogs.map(log => `
         <tr class="hover:bg-slate-50">
+          <td class="px-6 py-4">
+            ${log.faceImage
+              ? `<img src="${log.faceImage}" alt="face" class="log-face-img"/>`
+              : `<div class="log-face-empty">無圖</div>`
+            }
+          </td>
           <td class="px-6 py-4 text-slate-600 font-mono text-sm">${log.time || ''}</td>
           <td class="px-6 py-4">
             ${log.status === 'success' 
@@ -898,9 +1256,26 @@
           </td>
           <td class="px-6 py-4 font-medium text-slate-800">${log.name || ''}</td>
           <td class="px-6 py-4 text-slate-600">${log.unit || ''}</td>
-          <td class="px-6 py-4 text-slate-500 text-sm">${log.method || ''}</td>
+          <td class="px-6 py-4">
+            <div class="log-ops">
+              <label class="log-check">
+                <input type="checkbox" ${selectedLogIds.has(log.id) ? 'checked' : ''} onchange="toggleLogSelection('${log.id}', this.checked)">
+                <span>選取</span>
+              </label>
+              <button type="button" class="log-add-btn" onclick="addResidentFromLog('${log.id}')">加入</button>
+              <button type="button" class="log-del-btn" onclick="deleteLog('${log.id}')">刪除</button>
+            </div>
+          </td>
         </tr>
       `).join('');
+
+      const selectAll = document.getElementById('logs-select-all');
+      if (selectAll) {
+        const total = globalLogs.length;
+        const selected = selectedLogIds.size;
+        selectAll.checked = total > 0 && selected === total;
+        selectAll.indeterminate = selected > 0 && selected < total;
+      }
 
       document.getElementById('residents-tbody').innerHTML = globalResidents.map(r => `
         <tr class="hover:bg-slate-50">
@@ -975,11 +1350,82 @@
     // 初始化
     document.addEventListener("DOMContentLoaded", () => {
       lucide.createIcons();
+      requestAnimationFrame(() => refreshHeaderTextFit());
+      (() => {
+        const shell = document.getElementById('view-switcher-shell');
+        const toggleBtn = document.getElementById('btn-switcher-toggle');
+        const panel = document.getElementById('view-switcher-panel');
+        if (!shell || !toggleBtn || !panel) return;
+
+        const stop = (e) => e.stopPropagation();
+
+        toggleBtn.addEventListener('click', (e) => {
+          stop(e);
+          if (shell.classList.contains('is-open')) {
+            closeViewSwitcher();
+          } else {
+            openViewSwitcher();
+          }
+        });
+
+        panel.addEventListener('click', stop);
+        panel.addEventListener('mouseenter', () => {
+          if (switcherAutoHideId) {
+            window.clearTimeout(switcherAutoHideId);
+            switcherAutoHideId = null;
+          }
+        });
+        panel.addEventListener('mouseleave', () => scheduleViewSwitcherAutoHide(900));
+
+        document.addEventListener('click', () => closeViewSwitcher());
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') closeViewSwitcher();
+        });
+      })();
+
       loadLocalState();
       renderDashboardData();
       initFirebase();
       startCamera(); // 預設啟動門禁機視角攝影機
       setAutoRecogStatus(('FaceDetector' in window) ? '等待人臉...' : '自動辨識未支援（建議使用 Chrome）');
+
+      (() => {
+        const pwdInput = document.getElementById('login-password');
+        const toggleBtn = document.getElementById('toggle-password');
+        if (pwdInput && toggleBtn) {
+          toggleBtn.addEventListener('click', () => {
+            const isPwd = pwdInput.type === 'password';
+            pwdInput.type = isPwd ? 'text' : 'password';
+            toggleBtn.setAttribute('aria-label', isPwd ? '隱藏密碼' : '顯示密碼');
+            toggleBtn.innerHTML = isPwd
+              ? '<i data-lucide="eye-off" class="w-5 h-5"></i>'
+              : '<i data-lucide="eye" class="w-5 h-5"></i>';
+            lucide.createIcons();
+          });
+        }
+
+        const emailInput = document.getElementById('login-email');
+        const remember = document.getElementById('remember-me');
+        if (emailInput && remember) {
+          try {
+            const saved = localStorage.getItem('nw-face-check-in:remember-email') || '';
+            if (saved) {
+              emailInput.value = saved;
+              remember.checked = true;
+            }
+          } catch {}
+
+          remember.addEventListener('change', () => {
+            if (!remember.checked) {
+              try { localStorage.setItem('nw-face-check-in:remember-email', ''); } catch {}
+            }
+          });
+        }
+      })();
+    });
+
+    window.addEventListener('resize', () => {
+      requestAnimationFrame(() => refreshHeaderTextFit());
     });
 
   </script>
